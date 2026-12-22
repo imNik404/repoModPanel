@@ -6,14 +6,25 @@
     <AssemblyName>REPO_AdminPanel</AssemblyName>
     <RootNamespace>REPOAdminPanel</RootNamespace>
   </PropertyGroup>
+
   <ItemGroup>
-    <PackageReference Include="BepInEx.Core" Version="5.4.23.2" />
-    <Reference Include="UnityEngine.CoreModule">
-      <HintPath>references/UnityEngine.CoreModule.dll</HintPath>
+    <Reference Include="BepInEx">
+      <HintPath>references/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
+
+    <Reference Include="0Harmony">
+      <HintPath>references/0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
     <Reference Include="UnityEngine.IMGUIModule">
-      <HintPath>references/UnityEngine.IMGUIModule.dll</HintPath>
+      <HintPath>UnityEngine.IMGUIModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>
