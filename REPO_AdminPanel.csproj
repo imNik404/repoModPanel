@@ -12,17 +12,19 @@
       <HintPath>references/BepInEx.dll</HintPath>
       <Private>false</Private>
     </Reference>
-
     <Reference Include="0Harmony">
       <HintPath>references/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
 
+    <Reference Include="UnityEngine">
+      <HintPath>references/UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-
     <Reference Include="UnityEngine.IMGUIModule">
       <HintPath>UnityEngine.IMGUIModule.dll</HintPath>
       <Private>false</Private>
