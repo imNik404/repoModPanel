@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.5";
+        public const string PluginVersion = "0.2.6";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -25,6 +25,7 @@ namespace REPOAdminPanel
         private bool _infiniteStamina;
         private bool _infiniteHealth;
         private float _nextDiagnosticTime;
+        private float _nextStatsUpdateTime;
         private bool _originalGodMode;
         private bool _godModeCaptured;
 
@@ -45,8 +46,13 @@ namespace REPOAdminPanel
             if (_toggleKey.Value.IsDown())
                 _visible = !_visible;
 
-            if (_infiniteStamina || _infiniteHealth)
+            // Updating reflected player stats every rendered frame is unnecessarily expensive.
+            // 10 updates per second is sufficient for stamina/health maintenance.
+            if ((_infiniteStamina || _infiniteHealth) && Time.unscaledTime >= _nextStatsUpdateTime)
+            {
+                _nextStatsUpdateTime = Time.unscaledTime + 0.1f;
                 MaintainPlayerStats();
+            }
         }
 
         private void OnGUI()
