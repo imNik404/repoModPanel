@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.3";
+        public const string PluginVersion = "0.2.4";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -298,10 +298,110 @@ namespace REPOAdminPanel
                         }
                     }
                 }
+                Logger.LogInfo("========== SCENE-WIDE HEALTH DIAGNOSTICS ==========");
+                DumpSceneHealthDiagnostics();
                 Logger.LogInfo("========== END ADMIN PANEL DIAGNOSTICS ==========");
-                SetStatus("Diagnostics written to BepInEx/LogOutput.log.");
+                SetStatus("Player and scene-wide diagnostics written to BepInEx/LogOutput.log.");
             }
             catch (Exception ex) { SetStatus("Diagnostics failed: " + ex.GetBaseException().Message); Logger.LogError(ex.ToString()); }
+        }
+
+
+        private void DumpSceneHealthDiagnostics()
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            int componentMatches = 0;
+            Component[] allComponents;
+            try { allComponents = Resources.FindObjectsOfTypeAll<Component>(); }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("Could not enumerate scene components: " + ex.GetBaseException().Message);
+                allComponents = new Component[0];
+            }
+
+            if (allComponents != null)
+            {
+                for (int i = 0; i < allComponents.Length; i++)
+                {
+                    Component c = allComponents[i];
+                    if (c == null || c.gameObject == null || !c.gameObject.scene.IsValid()) continue;
+                    Type t = c.GetType();
+                    bool typeMatch = t.Name.IndexOf("health", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     t.Name.IndexOf("damage", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool memberMatch = false;
+                    for (Type current = t; current != null; current = current.BaseType)
+                    {
+                        FieldInfo[] fields;
+                        try { fields = current.GetFields(flags | BindingFlags.DeclaredOnly); }
+                        catch { continue; }
+                        for (int j = 0; j < fields.Length; j++)
+                        {
+                            string name = fields[j].Name;
+                            if (name.IndexOf("health", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                name.IndexOf("damage", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                memberMatch = true;
+                                Logger.LogInfo("  SCENE FIELD " + fields[j].FieldType.Name + " " + name);
+                            }
+                        }
+                        PropertyInfo[] props;
+                        try { props = current.GetProperties(flags | BindingFlags.DeclaredOnly); }
+                        catch { continue; }
+                        for (int j = 0; j < props.Length; j++)
+                        {
+                            string name = props[j].Name;
+                            if (name.IndexOf("health", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                name.IndexOf("damage", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                memberMatch = true;
+                                Logger.LogInfo("  SCENE PROPERTY " + props[j].PropertyType.Name + " " + name);
+                            }
+                        }
+                    }
+                    if (typeMatch || memberMatch)
+                    {
+                        componentMatches++;
+                        Logger.LogInfo("SCENE COMPONENT: " + t.FullName + " on " + c.gameObject.name +
+                                       " | active=" + c.gameObject.activeInHierarchy);
+                    }
+                }
+            }
+            Logger.LogInfo("Scene components matching health/damage: " + componentMatches);
+
+            int typeMatches = 0;
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                Type[] types;
+                try { types = assemblies[i].GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+                catch { continue; }
+                if (types == null) continue;
+                for (int j = 0; j < types.Length; j++)
+                {
+                    Type t = types[j];
+                    if (t == null) continue;
+                    string typeName = t.Name;
+                    if (typeName.IndexOf("health", StringComparison.OrdinalIgnoreCase) < 0 &&
+                        typeName.IndexOf("damage", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    typeMatches++;
+                    Logger.LogInfo("GAME TYPE: " + t.FullName + " [" + t.Assembly.GetName().Name + "]");
+                    try
+                    {
+                        FieldInfo[] fields = t.GetFields(flags);
+                        for (int k = 0; k < fields.Length; k++)
+                            Logger.LogInfo("  TYPE FIELD " + fields[k].FieldType.Name + " " + fields[k].Name);
+                        PropertyInfo[] props = t.GetProperties(flags);
+                        for (int k = 0; k < props.Length; k++)
+                            Logger.LogInfo("  TYPE PROPERTY " + props[k].PropertyType.Name + " " + props[k].Name);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning("Could not inspect type " + t.FullName + ": " + ex.GetBaseException().Message);
+                    }
+                }
+            }
+            Logger.LogInfo("Loaded health/damage-named types: " + typeMatches);
         }
 
         private void ApplySpeeds()
