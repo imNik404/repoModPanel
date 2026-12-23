@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.6";
+        public const string PluginVersion = "0.2.7";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -28,6 +28,8 @@ namespace REPOAdminPanel
         private float _nextStatsUpdateTime;
         private bool _originalGodMode;
         private bool _godModeCaptured;
+        private Component _cachedPlayerHealth;
+        private Type _cachedPlayerHealthType;
 
         private void Awake()
         {
@@ -208,10 +210,18 @@ namespace REPOAdminPanel
                     if (playerHealth != null)
                     {
                         object maxHealth;
+                        object currentHealth;
                         if (TryGetMember(playerHealth, "maxHealth", out maxHealth) && maxHealth != null &&
+                            TryGetMember(playerHealth, "health", out currentHealth) &&
+                            !Equals(currentHealth, maxHealth) &&
                             SetNumericMember(playerHealth, "health", maxHealth))
                             healthFound = true;
-                        CaptureAndSetGodMode(true);
+
+                        // godMode is persistent; only write it when it is actually off.
+                        object godModeValue;
+                        if (TryGetMember(playerHealth, "godMode", out godModeValue) &&
+                            godModeValue is bool && !(bool)godModeValue)
+                            SetBooleanMember(playerHealth, "godMode", true);
                     }
                 }
 
@@ -234,7 +244,15 @@ namespace REPOAdminPanel
 
         private Component GetLocalPlayerHealthComponent()
         {
-            Type healthType = FindType("PlayerHealth");
+            // Cache the component: a scene-wide Resources scan every update can cause
+            // noticeable frame-time spikes. Unity's overloaded null check also detects
+            // destroyed components after a respawn.
+            if (_cachedPlayerHealth != null)
+                return _cachedPlayerHealth;
+
+            if (_cachedPlayerHealthType == null)
+                _cachedPlayerHealthType = FindType("PlayerHealth");
+            Type healthType = _cachedPlayerHealthType;
             if (healthType == null) return null;
 
             object avatar = GetSingleton("PlayerAvatar");
@@ -242,9 +260,17 @@ namespace REPOAdminPanel
             if (avatarComponent != null)
             {
                 Component health = avatarComponent.GetComponent(healthType);
-                if (health != null) return health;
+                if (health != null)
+                {
+                    _cachedPlayerHealth = health;
+                    return health;
+                }
                 health = avatarComponent.GetComponentInChildren(healthType, true);
-                if (health != null) return health;
+                if (health != null)
+                {
+                    _cachedPlayerHealth = health;
+                    return health;
+                }
             }
 
             // Fallback: find the PlayerHealth instance whose playerAvatar reference is local.
@@ -257,7 +283,10 @@ namespace REPOAdminPanel
                     if (candidate == null || candidate.gameObject == null || !candidate.gameObject.scene.IsValid()) continue;
                     object owner;
                     if (TryGetMember(candidate, "playerAvatar", out owner) && ReferenceEquals(owner, avatar))
+                    {
+                        _cachedPlayerHealth = candidate;
                         return candidate;
+                    }
                 }
             }
             return null;
@@ -273,7 +302,10 @@ namespace REPOAdminPanel
                 _originalGodMode = (bool)current;
                 _godModeCaptured = true;
             }
-            SetBooleanMember(playerHealth, "godMode", enabled);
+            object currentGodMode;
+            if (!TryGetMember(playerHealth, "godMode", out currentGodMode) ||
+                !(currentGodMode is bool) || (bool)currentGodMode != enabled)
+                SetBooleanMember(playerHealth, "godMode", enabled);
         }
 
         private void RestoreGodMode()
@@ -282,6 +314,7 @@ namespace REPOAdminPanel
             Component playerHealth = GetLocalPlayerHealthComponent();
             if (playerHealth != null) SetBooleanMember(playerHealth, "godMode", _originalGodMode);
             _godModeCaptured = false;
+            _cachedPlayerHealth = null;
         }
 
         private static bool SetBooleanMember(object target, string name, bool value)
