@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.2.1";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -32,7 +32,7 @@ namespace REPOAdminPanel
                 "Key used to open or close the admin panel."
             );
 
-            Logger.LogInfo("REPO Admin Panel 0.2.0 loaded. Toggle key: Insert.");
+            Logger.LogInfo("REPO Admin Panel 0.2.1 loaded. Toggle key: Insert.");
         }
 
         private void Update()
@@ -207,18 +207,24 @@ namespace REPOAdminPanel
                     return;
                 }
 
-                MethodInfo upgrade = FindMethod(punManager.GetType(), methodName, 1);
+                MethodInfo upgrade = FindMethod(punManager.GetType(), methodName, 2);
                 if (upgrade == null)
                 {
                     SetStatus(methodName + " method not found in this game version.");
                     return;
                 }
 
-                ParameterInfo parameter = upgrade.GetParameters()[0];
-                object argument = ConvertArgument(steamId, parameter.ParameterType);
-                upgrade.Invoke(punManager, new object[] { argument });
+                ParameterInfo[] parameters = upgrade.GetParameters();
+                object steamIdArgument = ConvertArgument(steamId, parameters[0].ParameterType);
+                object amountArgument = ConvertArgument("1", parameters[1].ParameterType);
+                upgrade.Invoke(punManager, new object[] { steamIdArgument, amountArgument });
 
-                SetStatus(methodName + " called for your player. Check the in-game upgrade/stat display.");
+                // Some game versions need the dictionaries synchronized after changing an upgrade.
+                MethodInfo sync = FindMethod(punManager.GetType(), "SyncAllDictionaries", 0);
+                if (sync != null)
+                    sync.Invoke(punManager, null);
+
+                SetStatus(methodName + " called for your player (+1). Check the in-game upgrade/stat display.");
                 Logger.LogInfo("Admin Panel invoked " + methodName + " for Steam ID " + steamId + ".");
             }
             catch (Exception ex)
