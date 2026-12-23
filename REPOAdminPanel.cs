@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.2-dev";
+        public const string PluginVersion = "0.2.2";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -35,7 +35,7 @@ namespace REPOAdminPanel
                 "Key used to open or close the admin panel."
             );
 
-            Logger.LogInfo("REPO Admin Panel 0.2.1 loaded. Toggle key: Insert.");
+            Logger.LogInfo("REPO Admin Panel 0.2.2 loaded. Toggle key: Insert.");
         }
 
         private void Update()
