@@ -1,50 +1,9 @@
-using BepInEx;
-using BepInEx.Configuration;
-using UnityEngine;
-
-namespace REPOAdminPanel
-{
-    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
-    public sealed class REPOAdminPanelPlugin : BaseUnityPlugin
-    {
-        public const string PluginGuid = "com.openai.repo.adminpanel";
-        public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.1.0";
-
-        private ConfigEntry<KeyboardShortcut> _toggleKey;
-        private bool _visible;
-        private Rect _windowRect = new Rect(80f, 80f, 560f, 430f);
-        private int _tab;
-        private string _status = "UI loaded. Game controls are not wired yet.";
-
-        private void Awake()
-        {
-            _toggleKey = Config.Bind(
-                "General",
-                "ToggleKey",
-                new KeyboardShortcut(KeyCode.Insert),
-                "Key used to open or close the admin panel."
-            );
-            Logger.LogInfo("REPO Admin Panel loaded. Toggle key: Insert.");
-        }
-
-        private void Update()
-        {
-            if (_toggleKey.Value.IsDown())
-                _visible = !_visible;
-        }
-
-        private void OnGUI()
-        {
-            if (!_visible) return;
-            _windowRect = GUI.Window(719204, _windowRect, DrawWindow, "R.E.P.O. ADMIN PANEL");
-        }
+       }
 
         private void DrawWindow(int id)
         {
             GUILayout.BeginVertical();
             GUILayout.Label("Build " + PluginVersion + "  |  Toggle: INSERT");
-            GUILayout.Space(8f);
 
             GUILayout.BeginHorizontal();
             DrawTabButton("Player", 0);
@@ -52,7 +11,9 @@ namespace REPOAdminPanel
             DrawTabButton("World", 2);
             DrawTabButton("Players", 3);
             GUILayout.EndHorizontal();
-            GUILayout.Space(10f);
+
+            _scroll = GUILayout.BeginScrollView(_scroll, GUILayout.ExpandHeight(true));
+            GUILayout.Space(8f);
 
             switch (_tab)
             {
@@ -62,12 +23,16 @@ namespace REPOAdminPanel
                 case 3: DrawPlayersTab(); break;
             }
 
-            GUILayout.FlexibleSpace();
+            GUILayout.EndScrollView();
+            GUILayout.Space(6f);
             GUILayout.Label("Status: " + _status);
+
             GUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("Close", GUILayout.Width(100f))) _visible = false;
+            if (GUILayout.Button("Close", GUILayout.Width(100f)))
+                _visible = false;
             GUILayout.EndHorizontal();
+
             GUILayout.EndVertical();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 24f));
         }
@@ -75,40 +40,228 @@ namespace REPOAdminPanel
         private void DrawTabButton(string label, int tab)
         {
             GUI.enabled = _tab != tab;
-            if (GUILayout.Button(label, GUILayout.Height(28f))) _tab = tab;
+            if (GUILayout.Button(label, GUILayout.Height(28f)))
+                _tab = tab;
             GUI.enabled = true;
         }
 
         private void DrawPlayerTab()
         {
-            GUILayout.Label("PLAYER");
-            GUILayout.Label("Speed override: pending game-method integration");
-            GUILayout.Label("Player scale / hitbox: pending game-method integration");
-            GUILayout.Label("Health and stamina: pending game-method integration");
-            GUILayout.Space(8f);
-            GUILayout.Label("These controls are intentionally not simulated: they will be connected only after the exact game APIs and network authority are verified.");
+            GUILayout.Label("PLAYER — YOUR CHARACTER");
+            GUILayout.Label("Walk speed");
+            _walkSpeedText = GUILayout.TextField(_walkSpeedText, GUILayout.Width(120f));
+            GUILayout.Label("Sprint speed");
+            _sprintSpeedText = GUILayout.TextField(_sprintSpeedText, GUILayout.Width(120f));
+
+            if (GUILayout.Button("Apply speed"))
+                ApplySpeeds();
+
+            GUILayout.Space(10f);
+            GUILayout.Label("Scale / hitbox: not connected yet. Changing only the visual size would not correctly change the hitbox or multiplayer state.");
+            GUILayout.Label("Health: use the Health upgrade button in the Upgrades tab.");
+            GUILayout.Label("Stamina: use the Stamina upgrade button in the Upgrades tab.");
         }
 
         private void DrawUpgradesTab()
         {
-            GUILayout.Label("UPGRADES");
-            GUILayout.Label("Upgrade identifiers found in the game assembly include:");
-            GUILayout.Label("playerUpgradeHealth, playerUpgradeStamina, playerUpgradeExtraJump, playerUpgradeSpeed");
-            GUILayout.Label("Grant / remove actions are not enabled until their actual methods and host requirements are verified.");
+            GUILayout.Label("UPGRADES — applied to your player");
+            GUILayout.Label("Upgrade buttons use the game's PunManager methods. In multiplayer, host permissions may be required.");
+
+            if (GUILayout.Button("Extra Jump +1")) GrantUpgrade("UpgradePlayerExtraJump");
+            if (GUILayout.Button("Sprint Speed +1")) GrantUpgrade("UpgradePlayerSprintSpeed");
+            if (GUILayout.Button("Health +1")) GrantUpgrade("UpgradePlayerHealth");
+            if (GUILayout.Button("Stamina +1")) GrantUpgrade("UpgradePlayerEnergy");
+            if (GUILayout.Button("Grab Range +1")) GrantUpgrade("UpgradePlayerGrabRange");
+            if (GUILayout.Button("Grab Strength +1")) GrantUpgrade("UpgradePlayerGrabStrength");
+            if (GUILayout.Button("Throw Strength +1")) GrantUpgrade("UpgradePlayerThrowStrength");
+            if (GUILayout.Button("Tumble Launch +1")) GrantUpgrade("UpgradePlayerTumbleLaunch");
         }
 
         private void DrawWorldTab()
         {
             GUILayout.Label("WORLD");
-            GUILayout.Label("Gravity override identifier found: SetGravityOverride");
-            GUILayout.Label("World gravity controls are pending method and multiplayer validation.");
+            GUILayout.Label("World gravity and global difficulty are not connected yet.");
+            GUILayout.Label("I am leaving these controls disabled until their game methods and host/network behavior are verified.");
         }
 
         private void DrawPlayersTab()
         {
             GUILayout.Label("PLAYERS");
-            GUILayout.Label("Player lookup identifiers found: PlayerAvatarGetFromSteamID / PlayerAvatarGetFromPhotonID");
-            GUILayout.Label("Player selection and remote actions are pending network-authority checks.");
+            GUILayout.Label("Current build targets your own player only.");
+            GUILayout.Label("Selecting and modifying other players requires verified player-list and network-authority handling.");
+        }
+
+        private void ApplySpeeds()
+        {
+            float walk;
+            float sprint;
+
+            if (!float.TryParse(_walkSpeedText, NumberStyles.Float, CultureInfo.InvariantCulture, out walk) ||
+                !float.TryParse(_sprintSpeedText, NumberStyles.Float, CultureInfo.InvariantCulture, out sprint) ||
+                walk <= 0f || sprint <= 0f || walk > 100f || sprint > 100f)
+            {
+                SetStatus("Enter valid speeds from 0.1 to 100.");
+                return;
+            }
+
+            object controller = GetSingleton("PlayerController");
+            if (controller == null)
+            {
+                SetStatus("PlayerController.instance not found. Enter a level and try again.");
+                return;
+            }
+
+            bool walkSet = SetMember(controller, "MoveSpeed", walk);
+            bool sprintSet = SetMember(controller, "SprintSpeed", sprint);
+
+            if (walkSet || sprintSet)
+                SetStatus("Speed values applied to the local PlayerController.");
+            else
+                SetStatus("Could not find MoveSpeed / SprintSpeed on PlayerController.");
+        }
+
+        private void GrantUpgrade(string methodName)
+        {
+            try
+            {
+                object avatar = GetSingleton("PlayerAvatar");
+                if (avatar == null)
+                {
+                    SetStatus("PlayerAvatar.instance not found. Enter a level and try again.");
+                    return;
+                }
+
+                Type semiFunc = FindType("SemiFunc");
+                if (semiFunc == null)
+                {
+                    SetStatus("SemiFunc type not found in the loaded game assemblies.");
+                    return;
+                }
+
+                MethodInfo getSteamId = FindMethod(semiFunc, "PlayerGetSteamID", 1);
+                if (getSteamId == null)
+                {
+                    SetStatus("PlayerGetSteamID method not found.");
+                    return;
+                }
+
+                object steamIdObject = getSteamId.Invoke(null, new object[] { avatar });
+                if (steamIdObject == null)
+                {
+                    SetStatus("Could not read the player's Steam ID.");
+                    return;
+                }
+
+                string steamId = steamIdObject.ToString();
+                object punManager = GetSingleton("PunManager");
+                if (punManager == null)
+                {
+                    SetStatus("PunManager.instance not found. Enter a level and try again.");
+                    return;
+                }
+
+                MethodInfo upgrade = FindMethod(punManager.GetType(), methodName, 1);
+                if (upgrade == null)
+                {
+                    SetStatus(methodName + " method not found in this game version.");
+                    return;
+                }
+
+                ParameterInfo parameter = upgrade.GetParameters()[0];
+                object argument = ConvertArgument(steamId, parameter.ParameterType);
+                upgrade.Invoke(punManager, new object[] { argument });
+
+                SetStatus(methodName + " called for your player. Check the in-game upgrade/stat display.");
+                Logger.LogInfo("Admin Panel invoked " + methodName + " for Steam ID " + steamId + ".");
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Upgrade failed: " + ex.GetBaseException().Message);
+                Logger.LogError("Upgrade call failed (" + methodName + "): " + ex);
+            }
+        }
+
+        private static object ConvertArgument(string value, Type targetType)
+        {
+            if (targetType == typeof(string)) return value;
+            return Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
+        }
+
+        private static object GetSingleton(string typeName)
+        {
+            Type type = FindType(typeName);
+            if (type == null) return null;
+
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            PropertyInfo property = type.GetProperty("instance", flags);
+            if (property != null) return property.GetValue(null, null);
+
+            FieldInfo field = type.GetField("instance", flags);
+            if (field != null) return field.GetValue(null);
+
+            return null;
+        }
+
+        private static Type FindType(string typeName)
+        {
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                Type[] types;
+                try { types = assemblies[i].GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+                catch { continue; }
+
+                for (int j = 0; j < types.Length; j++)
+                {
+                    Type type = types[j];
+                    if (type != null && type.Name == typeName)
+                        return type;
+                }
+            }
+            return null;
+        }
+
+        private static MethodInfo FindMethod(Type type, string methodName, int parameterCount)
+        {
+            if (type == null) return null;
+            MethodInfo[] methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                                                   BindingFlags.Instance | BindingFlags.Static);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                if (methods[i].Name == methodName && methods[i].GetParameters().Length == parameterCount)
+                    return methods[i];
+            }
+            return null;
+        }
+
+        private static bool SetMember(object target, string memberName, float value)
+        {
+            if (target == null) return false;
+            Type type = target.GetType();
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            PropertyInfo property = type.GetProperty(memberName, flags);
+            if (property != null && property.CanWrite)
+            {
+                property.SetValue(target, Convert.ChangeType(value, property.PropertyType), null);
+                return true;
+            }
+
+            FieldInfo field = type.GetField(memberName, flags);
+            if (field != null)
+            {
+                field.SetValue(target, Convert.ChangeType(value, field.FieldType));
+                return true;
+            }
+
+            return false;
+        }
+
+        private void SetStatus(string message)
+        {
+            _status = message;
+            Logger.LogInfo("[Admin Panel] " + message);
         }
     }
 }
