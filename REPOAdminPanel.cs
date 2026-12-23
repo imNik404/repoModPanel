@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.1";
+        public const string PluginVersion = "0.2.2-dev";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -22,6 +22,9 @@ namespace REPOAdminPanel
         private string _walkSpeedText = "4";
         private string _sprintSpeedText = "8";
         private Vector2 _scroll;
+        private bool _infiniteStamina;
+        private bool _infiniteHealth;
+        private float _nextDiagnosticTime;
 
         private void Awake()
         {
@@ -39,6 +42,9 @@ namespace REPOAdminPanel
         {
             if (_toggleKey.Value.IsDown())
                 _visible = !_visible;
+
+            if (_infiniteStamina || _infiniteHealth)
+                MaintainPlayerStats();
         }
 
         private void OnGUI()
@@ -107,6 +113,23 @@ namespace REPOAdminPanel
             GUILayout.Label("Scale / hitbox: not connected yet. Changing only the visual size would not correctly change the hitbox or multiplayer state.");
             GUILayout.Label("Health: use the Health upgrade button in the Upgrades tab.");
             GUILayout.Label("Stamina: use the Stamina upgrade button in the Upgrades tab.");
+            GUILayout.Space(8f);
+            bool stamina = GUILayout.Toggle(_infiniteStamina, "Infinite stamina (experimental)");
+            if (stamina != _infiniteStamina)
+            {
+                _infiniteStamina = stamina;
+                SetStatus("Infinite stamina " + (_infiniteStamina ? "enabled" : "disabled") + ".");
+            }
+            bool health = GUILayout.Toggle(_infiniteHealth, "Infinite health (experimental)");
+            if (health != _infiniteHealth)
+            {
+                _infiniteHealth = health;
+                SetStatus("Infinite health " + (_infiniteHealth ? "enabled" : "disabled") + ".");
+            }
+            if (GUILayout.Button("Diagnose player components (write to LogOutput.log)"))
+                DumpPlayerDiagnostics();
+            if (GUILayout.Button("Noclip diagnostics (not enabled yet)"))
+                DumpPlayerDiagnostics();
         }
 
         private void DrawUpgradesTab()
@@ -136,6 +159,145 @@ namespace REPOAdminPanel
             GUILayout.Label("PLAYERS");
             GUILayout.Label("Current build targets your own player only.");
             GUILayout.Label("Selecting and modifying other players requires verified player-list and network-authority handling.");
+        }
+
+
+        private void MaintainPlayerStats()
+        {
+            try
+            {
+                Component[] components = GetLocalPlayerComponents();
+                if (components == null || components.Length == 0) return;
+
+                bool staminaFound = !_infiniteStamina;
+                bool healthFound = !_infiniteHealth;
+                for (int i = 0; i < components.Length; i++)
+                {
+                    Component component = components[i];
+                    if (component == null) continue;
+                    if (_infiniteStamina && TryMaintainPair(component, "EnergyCurrent", "EnergyMax")) staminaFound = true;
+                    if (_infiniteStamina && TryMaintainPair(component, "energyCurrent", "energyMax")) staminaFound = true;
+                    if (_infiniteHealth && TryMaintainPair(component, "healthCurrent", "healthMax")) healthFound = true;
+                    if (_infiniteHealth && TryMaintainPair(component, "HealthCurrent", "HealthMax")) healthFound = true;
+                }
+
+                if (_infiniteStamina && !staminaFound && Time.unscaledTime >= _nextDiagnosticTime)
+                {
+                    _nextDiagnosticTime = Time.unscaledTime + 5f;
+                    Logger.LogWarning("Infinite stamina is on, but EnergyCurrent/EnergyMax were not found on local player components.");
+                }
+                if (_infiniteHealth && !healthFound && Time.unscaledTime >= _nextDiagnosticTime)
+                {
+                    _nextDiagnosticTime = Time.unscaledTime + 5f;
+                    Logger.LogWarning("Infinite health is on, but healthCurrent/healthMax were not found on local player components.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Player stat maintenance failed: " + ex);
+            }
+        }
+
+        private static bool TryMaintainPair(object target, string currentName, string maxName)
+        {
+            object maxValue;
+            if (!TryGetMember(target, maxName, out maxValue) || maxValue == null) return false;
+            Type valueType = maxValue.GetType();
+            if (!IsNumeric(valueType)) return false;
+            return SetNumericMember(target, currentName, maxValue);
+        }
+
+        private static bool TryGetMember(object target, string name, out object value)
+        {
+            value = null;
+            if (target == null) return false;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = target.GetType();
+            PropertyInfo property = type.GetProperty(name, flags);
+            if (property != null && property.CanRead) { value = property.GetValue(target, null); return true; }
+            FieldInfo field = type.GetField(name, flags);
+            if (field != null) { value = field.GetValue(target); return true; }
+            return false;
+        }
+
+        private static bool SetNumericMember(object target, string name, object value)
+        {
+            if (target == null || value == null) return false;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = target.GetType();
+            PropertyInfo property = type.GetProperty(name, flags);
+            if (property != null && property.CanWrite && IsNumeric(property.PropertyType))
+            {
+                property.SetValue(target, Convert.ChangeType(value, property.PropertyType, CultureInfo.InvariantCulture), null);
+                return true;
+            }
+            FieldInfo field = type.GetField(name, flags);
+            if (field != null && IsNumeric(field.FieldType))
+            {
+                field.SetValue(target, Convert.ChangeType(value, field.FieldType, CultureInfo.InvariantCulture));
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsNumeric(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return type == typeof(float) || type == typeof(double) || type == typeof(int) ||
+                   type == typeof(uint) || type == typeof(long) || type == typeof(short);
+        }
+
+        private static Component[] GetLocalPlayerComponents()
+        {
+            object controller = GetSingleton("PlayerController");
+            Component root = controller as Component;
+            if (root == null)
+            {
+                object avatar = GetSingleton("PlayerAvatar");
+                root = avatar as Component;
+            }
+            return root == null ? new Component[0] : root.GetComponentsInChildren<Component>(true);
+        }
+
+        private void DumpPlayerDiagnostics()
+        {
+            try
+            {
+                Component[] components = GetLocalPlayerComponents();
+                Logger.LogInfo("========== ADMIN PANEL PLAYER DIAGNOSTICS ==========");
+                Logger.LogInfo("Found local player components: " + (components == null ? 0 : components.Length));
+                if (components != null)
+                {
+                    for (int i = 0; i < components.Length; i++)
+                    {
+                        Component c = components[i];
+                        if (c == null) continue;
+                        Type t = c.GetType();
+                        Logger.LogInfo("COMPONENT: " + t.FullName + " on " + c.gameObject.name);
+                        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                        for (Type current = t; current != null; current = current.BaseType)
+                        {
+                            FieldInfo[] fields = current.GetFields(flags | BindingFlags.DeclaredOnly);
+                            for (int j = 0; j < fields.Length; j++)
+                            {
+                                string n = fields[j].Name.ToLowerInvariant();
+                                if (n.Contains("health") || n.Contains("energy") || n.Contains("stamina") || n.Contains("collider") || n.Contains("move") || n.Contains("clip"))
+                                    Logger.LogInfo("  FIELD " + fields[j].FieldType.Name + " " + fields[j].Name);
+                            }
+                            PropertyInfo[] props = current.GetProperties(flags | BindingFlags.DeclaredOnly);
+                            for (int j = 0; j < props.Length; j++)
+                            {
+                                string n = props[j].Name.ToLowerInvariant();
+                                if (n.Contains("health") || n.Contains("energy") || n.Contains("stamina") || n.Contains("collider") || n.Contains("move") || n.Contains("clip"))
+                                    Logger.LogInfo("  PROPERTY " + props[j].PropertyType.Name + " " + props[j].Name);
+                            }
+                        }
+                    }
+                }
+                Logger.LogInfo("========== END ADMIN PANEL DIAGNOSTICS ==========");
+                SetStatus("Diagnostics written to BepInEx/LogOutput.log.");
+            }
+            catch (Exception ex) { SetStatus("Diagnostics failed: " + ex.GetBaseException().Message); Logger.LogError(ex.ToString()); }
         }
 
         private void ApplySpeeds()
