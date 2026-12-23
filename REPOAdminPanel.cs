@@ -1,4 +1,51 @@
-       }
+using System;
+using System.Globalization;
+using System.Reflection;
+using BepInEx;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace REPOAdminPanel
+{
+    [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    public sealed class REPOAdminPanelPlugin : BaseUnityPlugin
+    {
+        public const string PluginGuid = "com.openai.repo.adminpanel";
+        public const string PluginName = "REPO Admin Panel";
+        public const string PluginVersion = "0.2.0";
+
+        private ConfigEntry<KeyboardShortcut> _toggleKey;
+        private bool _visible;
+        private Rect _windowRect = new Rect(80f, 80f, 590f, 500f);
+        private int _tab;
+        private string _status = "Panel loaded.";
+        private string _walkSpeedText = "4";
+        private string _sprintSpeedText = "8";
+        private Vector2 _scroll;
+
+        private void Awake()
+        {
+            _toggleKey = Config.Bind(
+                "General",
+                "ToggleKey",
+                new KeyboardShortcut(KeyCode.Insert),
+                "Key used to open or close the admin panel."
+            );
+
+            Logger.LogInfo("REPO Admin Panel 0.2.0 loaded. Toggle key: Insert.");
+        }
+
+        private void Update()
+        {
+            if (_toggleKey.Value.IsDown())
+                _visible = !_visible;
+        }
+
+        private void OnGUI()
+        {
+            if (!_visible) return;
+            _windowRect = GUI.Window(719204, _windowRect, DrawWindow, "R.E.P.O. ADMIN PANEL");
+        }
 
         private void DrawWindow(int id)
         {
