@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.2";
+        public const string PluginVersion = "0.2.3";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -35,7 +35,7 @@ namespace REPOAdminPanel
                 "Key used to open or close the admin panel."
             );
 
-            Logger.LogInfo("REPO Admin Panel 0.2.2 loaded. Toggle key: Insert.");
+            Logger.LogInfo("REPO Admin Panel " + PluginVersion + " loaded. Toggle key: Insert.");
         }
 
         private void Update()
@@ -111,8 +111,9 @@ namespace REPOAdminPanel
 
             GUILayout.Space(10f);
             GUILayout.Label("Scale / hitbox: not connected yet. Changing only the visual size would not correctly change the hitbox or multiplayer state.");
-            GUILayout.Label("Health: use the Health upgrade button in the Upgrades tab.");
-            GUILayout.Label("Stamina: use the Stamina upgrade button in the Upgrades tab.");
+            GUILayout.Label("Infinite health is experimental; health fields are not identified yet.");
+            GUILayout.Label("Health upgrade: use the Health +1 button in the Upgrades tab.");
+            GUILayout.Label("Stamina upgrade: use the Stamina +1 button in the Upgrades tab.");
             GUILayout.Space(8f);
             bool stamina = GUILayout.Toggle(_infiniteStamina, "Infinite stamina (experimental)");
             if (stamina != _infiniteStamina)
@@ -175,6 +176,9 @@ namespace REPOAdminPanel
                 {
                     Component component = components[i];
                     if (component == null) continue;
+                    // In this game version PlayerController uses EnergyStart as the stamina cap.
+                    if (_infiniteStamina && TryMaintainPair(component, "EnergyCurrent", "EnergyStart")) staminaFound = true;
+                    // Keep alternate names as fallbacks for other game versions.
                     if (_infiniteStamina && TryMaintainPair(component, "EnergyCurrent", "EnergyMax")) staminaFound = true;
                     if (_infiniteStamina && TryMaintainPair(component, "energyCurrent", "energyMax")) staminaFound = true;
                     if (_infiniteHealth && TryMaintainPair(component, "healthCurrent", "healthMax")) healthFound = true;
@@ -184,7 +188,7 @@ namespace REPOAdminPanel
                 if (_infiniteStamina && !staminaFound && Time.unscaledTime >= _nextDiagnosticTime)
                 {
                     _nextDiagnosticTime = Time.unscaledTime + 5f;
-                    Logger.LogWarning("Infinite stamina is on, but EnergyCurrent/EnergyMax were not found on local player components.");
+                    Logger.LogWarning("Infinite stamina is on, but EnergyCurrent/EnergyStart (and fallback EnergyMax) were not found on local player components.");
                 }
                 if (_infiniteHealth && !healthFound && Time.unscaledTime >= _nextDiagnosticTime)
                 {
