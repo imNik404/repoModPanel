@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.7";
+        public const string PluginVersion = "0.2.8";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -148,8 +148,8 @@ namespace REPOAdminPanel
             }
             if (GUILayout.Button("Diagnose player components (write to LogOutput.log)"))
                 DumpPlayerDiagnostics();
-            if (GUILayout.Button("Noclip diagnostics (not enabled yet)"))
-                DumpPlayerDiagnostics();
+            if (GUILayout.Button("Noclip diagnostics (write to LogOutput.log)"))
+                DumpNoclipDiagnostics();
         }
 
         private void DrawUpgradesTab()
@@ -396,6 +396,105 @@ namespace REPOAdminPanel
                 root = avatar as Component;
             }
             return root == null ? new Component[0] : root.GetComponentsInChildren<Component>(true);
+        }
+
+
+        private void DumpNoclipDiagnostics()
+        {
+            try
+            {
+                Component[] components = GetLocalPlayerComponents();
+                Logger.LogInfo("========== ADMIN PANEL NOCLIP DIAGNOSTICS ==========");
+                Logger.LogInfo("Local player components: " + (components == null ? 0 : components.Length));
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                if (components != null)
+                {
+                    for (int i = 0; i < components.Length; i++)
+                    {
+                        Component c = components[i];
+                        if (c == null) continue;
+                        Type t = c.GetType();
+                        string typeName = t.FullName ?? t.Name;
+                        Logger.LogInfo("NOCLIP COMPONENT: " + typeName + " | object=" + c.gameObject.name +
+                                       " | enabled=" + c.enabled + " | active=" + c.gameObject.activeInHierarchy);
+
+                        for (Type current = t; current != null; current = current.BaseType)
+                        {
+                            FieldInfo[] fields;
+                            try { fields = current.GetFields(flags | BindingFlags.DeclaredOnly); }
+                            catch { continue; }
+                            for (int j = 0; j < fields.Length; j++)
+                            {
+                                string n = fields[j].Name.ToLowerInvariant();
+                                if (n.Contains("collider") || n.Contains("rigidbody") || n.Contains("velocity") ||
+                                    n.Contains("gravity") || n.Contains("ground") || n.Contains("jump") ||
+                                    n.Contains("move") || n.Contains("physics") || n.Contains("collision") ||
+                                    n.Contains("controller") || n.Contains("tumble") || n.Contains("fly") ||
+                                    n.Contains("noclip") || n.Contains("transform"))
+                                {
+                                    string value = "<unreadable>";
+                                    try
+                                    {
+                                        object v = fields[j].GetValue(c);
+                                        value = v == null ? "null" : v.ToString();
+                                    }
+                                    catch { }
+                                    Logger.LogInfo("  NOCLIP FIELD " + fields[j].FieldType.Name + " " +
+                                                   fields[j].Name + " = " + value);
+                                }
+                            }
+                            PropertyInfo[] props;
+                            try { props = current.GetProperties(flags | BindingFlags.DeclaredOnly); }
+                            catch { continue; }
+                            for (int j = 0; j < props.Length; j++)
+                            {
+                                string n = props[j].Name.ToLowerInvariant();
+                                if (n.Contains("collider") || n.Contains("rigidbody") || n.Contains("velocity") ||
+                                    n.Contains("gravity") || n.Contains("ground") || n.Contains("jump") ||
+                                    n.Contains("move") || n.Contains("physics") || n.Contains("collision") ||
+                                    n.Contains("controller") || n.Contains("tumble") || n.Contains("fly") ||
+                                    n.Contains("noclip"))
+                                    Logger.LogInfo("  NOCLIP PROPERTY " + props[j].PropertyType.Name + " " + props[j].Name);
+                            }
+                        }
+                    }
+                }
+
+                // Unity physics components may be attached to a parent or child outside
+                // the exact controller object, so inspect the local player's hierarchy.
+                object controller = GetSingleton("PlayerController");
+                Component root = controller as Component;
+                if (root == null) root = GetSingleton("PlayerAvatar") as Component;
+                if (root != null)
+                {
+                    Collider[] colliders = root.GetComponentsInChildren<Collider>(true);
+                    Logger.LogInfo("LOCAL HIERARCHY COLLIDERS: " + colliders.Length);
+                    for (int i = 0; i < colliders.Length; i++)
+                        if (colliders[i] != null)
+                            Logger.LogInfo("  COLLIDER " + colliders[i].GetType().Name + " | " +
+                                           colliders[i].name + " | enabled=" + colliders[i].enabled +
+                                           " | trigger=" + colliders[i].isTrigger);
+                    Rigidbody[] bodies = root.GetComponentsInChildren<Rigidbody>(true);
+                    Logger.LogInfo("LOCAL HIERARCHY RIGIDBODIES: " + bodies.Length);
+                    for (int i = 0; i < bodies.Length; i++)
+                        if (bodies[i] != null)
+                            Logger.LogInfo("  RIGIDBODY " + bodies[i].name + " | isKinematic=" +
+                                           bodies[i].isKinematic + " | useGravity=" + bodies[i].useGravity);
+                    CharacterController[] characterControllers = root.GetComponentsInChildren<CharacterController>(true);
+                    Logger.LogInfo("LOCAL HIERARCHY CHARACTER CONTROLLERS: " + characterControllers.Length);
+                    for (int i = 0; i < characterControllers.Length; i++)
+                        if (characterControllers[i] != null)
+                            Logger.LogInfo("  CHARACTER CONTROLLER " + characterControllers[i].name +
+                                           " | enabled=" + characterControllers[i].enabled);
+                }
+                Logger.LogInfo("========== END NOCLIP DIAGNOSTICS ==========");
+                SetStatus("Noclip diagnostics written to BepInEx/LogOutput.log. Send the log file.");
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Noclip diagnostics failed: " + ex.GetBaseException().Message);
+                Logger.LogError("Noclip diagnostics failed: " + ex);
+            }
         }
 
         private void DumpPlayerDiagnostics()
