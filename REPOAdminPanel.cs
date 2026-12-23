@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.4";
+        public const string PluginVersion = "0.2.5";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -25,6 +25,8 @@ namespace REPOAdminPanel
         private bool _infiniteStamina;
         private bool _infiniteHealth;
         private float _nextDiagnosticTime;
+        private bool _originalGodMode;
+        private bool _godModeCaptured;
 
         private void Awake()
         {
@@ -111,7 +113,7 @@ namespace REPOAdminPanel
 
             GUILayout.Space(10f);
             GUILayout.Label("Scale / hitbox: not connected yet. Changing only the visual size would not correctly change the hitbox or multiplayer state.");
-            GUILayout.Label("Infinite health is experimental; health fields are not identified yet.");
+            GUILayout.Label("Infinite health uses the PlayerHealth component and the game godMode flag.");
             GUILayout.Label("Health upgrade: use the Health +1 button in the Upgrades tab.");
             GUILayout.Label("Stamina upgrade: use the Stamina +1 button in the Upgrades tab.");
             GUILayout.Space(8f);
@@ -125,7 +127,16 @@ namespace REPOAdminPanel
             if (health != _infiniteHealth)
             {
                 _infiniteHealth = health;
-                SetStatus("Infinite health " + (_infiniteHealth ? "enabled" : "disabled") + ".");
+                if (_infiniteHealth)
+                {
+                    CaptureAndSetGodMode(true);
+                    SetStatus("Infinite health enabled.");
+                }
+                else
+                {
+                    RestoreGodMode();
+                    SetStatus("Infinite health disabled.");
+                }
             }
             if (GUILayout.Button("Diagnose player components (write to LogOutput.log)"))
                 DumpPlayerDiagnostics();
@@ -185,6 +196,19 @@ namespace REPOAdminPanel
                     if (_infiniteHealth && TryMaintainPair(component, "HealthCurrent", "HealthMax")) healthFound = true;
                 }
 
+                if (_infiniteHealth)
+                {
+                    Component playerHealth = GetLocalPlayerHealthComponent();
+                    if (playerHealth != null)
+                    {
+                        object maxHealth;
+                        if (TryGetMember(playerHealth, "maxHealth", out maxHealth) && maxHealth != null &&
+                            SetNumericMember(playerHealth, "health", maxHealth))
+                            healthFound = true;
+                        CaptureAndSetGodMode(true);
+                    }
+                }
+
                 if (_infiniteStamina && !staminaFound && Time.unscaledTime >= _nextDiagnosticTime)
                 {
                     _nextDiagnosticTime = Time.unscaledTime + 5f;
@@ -200,6 +224,78 @@ namespace REPOAdminPanel
             {
                 Logger.LogError("Player stat maintenance failed: " + ex);
             }
+        }
+
+        private Component GetLocalPlayerHealthComponent()
+        {
+            Type healthType = FindType("PlayerHealth");
+            if (healthType == null) return null;
+
+            object avatar = GetSingleton("PlayerAvatar");
+            Component avatarComponent = avatar as Component;
+            if (avatarComponent != null)
+            {
+                Component health = avatarComponent.GetComponent(healthType);
+                if (health != null) return health;
+                health = avatarComponent.GetComponentInChildren(healthType, true);
+                if (health != null) return health;
+            }
+
+            // Fallback: find the PlayerHealth instance whose playerAvatar reference is local.
+            if (avatar != null)
+            {
+                UnityEngine.Object[] all = Resources.FindObjectsOfTypeAll(healthType);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    Component candidate = all[i] as Component;
+                    if (candidate == null || candidate.gameObject == null || !candidate.gameObject.scene.IsValid()) continue;
+                    object owner;
+                    if (TryGetMember(candidate, "playerAvatar", out owner) && ReferenceEquals(owner, avatar))
+                        return candidate;
+                }
+            }
+            return null;
+        }
+
+        private void CaptureAndSetGodMode(bool enabled)
+        {
+            Component playerHealth = GetLocalPlayerHealthComponent();
+            if (playerHealth == null) return;
+            object current;
+            if (!_godModeCaptured && TryGetMember(playerHealth, "godMode", out current) && current is bool)
+            {
+                _originalGodMode = (bool)current;
+                _godModeCaptured = true;
+            }
+            SetBooleanMember(playerHealth, "godMode", enabled);
+        }
+
+        private void RestoreGodMode()
+        {
+            if (!_godModeCaptured) return;
+            Component playerHealth = GetLocalPlayerHealthComponent();
+            if (playerHealth != null) SetBooleanMember(playerHealth, "godMode", _originalGodMode);
+            _godModeCaptured = false;
+        }
+
+        private static bool SetBooleanMember(object target, string name, bool value)
+        {
+            if (target == null) return false;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = target.GetType();
+            PropertyInfo property = type.GetProperty(name, flags);
+            if (property != null && property.CanWrite && property.PropertyType == typeof(bool))
+            {
+                property.SetValue(target, value, null);
+                return true;
+            }
+            FieldInfo field = type.GetField(name, flags);
+            if (field != null && field.FieldType == typeof(bool))
+            {
+                field.SetValue(target, value);
+                return true;
+            }
+            return false;
         }
 
         private static bool TryMaintainPair(object target, string currentName, string maxName)
