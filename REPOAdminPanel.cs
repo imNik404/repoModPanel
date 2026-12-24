@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.3.1";
+        public const string PluginVersion = "0.3.2";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -38,6 +38,8 @@ namespace REPOAdminPanel
         private bool _noclipOriginalDetectCollisions;
         private bool _noclipOriginalKinematic;
         private Transform _noclipTransform;
+        private static MethodInfo _inputGetKeyMethod;
+        private static bool _inputLookupAttempted;
 
         private void Awake()
         {
@@ -513,14 +515,50 @@ namespace REPOAdminPanel
             }
 
             Vector3 direction = Vector3.zero;
-            if (Input.GetKey(KeyCode.W)) direction += Vector3.forward;
-            if (Input.GetKey(KeyCode.S)) direction += Vector3.back;
-            if (Input.GetKey(KeyCode.D)) direction += Vector3.right;
-            if (Input.GetKey(KeyCode.A)) direction += Vector3.left;
-            if (Input.GetKey(KeyCode.Space)) direction += Vector3.up;
-            if (Input.GetKey(KeyCode.LeftControl)) direction += Vector3.down;
+            if (IsNoclipKeyPressed(KeyCode.W)) direction += _noclipTransform.forward;
+            if (IsNoclipKeyPressed(KeyCode.S)) direction -= _noclipTransform.forward;
+            if (IsNoclipKeyPressed(KeyCode.D)) direction += _noclipTransform.right;
+            if (IsNoclipKeyPressed(KeyCode.A)) direction -= _noclipTransform.right;
+            if (IsNoclipKeyPressed(KeyCode.Space)) direction += Vector3.up;
+            if (IsNoclipKeyPressed(KeyCode.LeftControl)) direction += Vector3.down;
             if (direction.sqrMagnitude > 1f) direction.Normalize();
             _noclipTransform.position += direction * 8f * Time.unscaledDeltaTime;
+        }
+
+        private static bool IsNoclipKeyPressed(KeyCode key)
+        {
+            try
+            {
+                if (!_inputLookupAttempted)
+                {
+                    _inputLookupAttempted = true;
+                    Type inputType = Type.GetType("UnityEngine.Input, UnityEngine.InputLegacyModule");
+                    if (inputType == null)
+                    {
+                        System.Reflection.Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+                        for (int i = 0; i < assemblies.Length && inputType == null; i++)
+                            inputType = assemblies[i].GetType("UnityEngine.Input", false);
+                    }
+
+                    if (inputType != null)
+                        _inputGetKeyMethod = inputType.GetMethod(
+                            "GetKey",
+                            BindingFlags.Public | BindingFlags.Static,
+                            null,
+                            new Type[] { typeof(KeyCode) },
+                            null);
+                }
+
+                if (_inputGetKeyMethod == null)
+                    return false;
+
+                object result = _inputGetKeyMethod.Invoke(null, new object[] { key });
+                return result is bool && (bool)result;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool GetBoolMember(object target, string memberName, bool fallback)
