@@ -415,8 +415,10 @@ namespace REPOAdminPanel
                         if (c == null) continue;
                         Type t = c.GetType();
                         string typeName = t.FullName ?? t.Name;
+                        Behaviour behaviour = c as Behaviour;
+                        string enabledState = behaviour == null ? "n/a" : behaviour.enabled.ToString();
                         Logger.LogInfo("NOCLIP COMPONENT: " + typeName + " | object=" + c.gameObject.name +
-                                       " | enabled=" + c.enabled + " | active=" + c.gameObject.activeInHierarchy);
+                                       " | enabled=" + enabledState + " | active=" + c.gameObject.activeInHierarchy);
 
                         for (Type current = t; current != null; current = current.BaseType)
                         {
@@ -460,32 +462,16 @@ namespace REPOAdminPanel
                     }
                 }
 
-                // Unity physics components may be attached to a parent or child outside
-                // the exact controller object, so inspect the local player's hierarchy.
+                // Inspect Unity physics components by reflection. This avoids requiring
+                // a direct UnityEngine.PhysicsModule reference in the project file.
                 object controller = GetSingleton("PlayerController");
                 Component root = controller as Component;
                 if (root == null) root = GetSingleton("PlayerAvatar") as Component;
                 if (root != null)
                 {
-                    Collider[] colliders = root.GetComponentsInChildren<Collider>(true);
-                    Logger.LogInfo("LOCAL HIERARCHY COLLIDERS: " + colliders.Length);
-                    for (int i = 0; i < colliders.Length; i++)
-                        if (colliders[i] != null)
-                            Logger.LogInfo("  COLLIDER " + colliders[i].GetType().Name + " | " +
-                                           colliders[i].name + " | enabled=" + colliders[i].enabled +
-                                           " | trigger=" + colliders[i].isTrigger);
-                    Rigidbody[] bodies = root.GetComponentsInChildren<Rigidbody>(true);
-                    Logger.LogInfo("LOCAL HIERARCHY RIGIDBODIES: " + bodies.Length);
-                    for (int i = 0; i < bodies.Length; i++)
-                        if (bodies[i] != null)
-                            Logger.LogInfo("  RIGIDBODY " + bodies[i].name + " | isKinematic=" +
-                                           bodies[i].isKinematic + " | useGravity=" + bodies[i].useGravity);
-                    CharacterController[] characterControllers = root.GetComponentsInChildren<CharacterController>(true);
-                    Logger.LogInfo("LOCAL HIERARCHY CHARACTER CONTROLLERS: " + characterControllers.Length);
-                    for (int i = 0; i < characterControllers.Length; i++)
-                        if (characterControllers[i] != null)
-                            Logger.LogInfo("  CHARACTER CONTROLLER " + characterControllers[i].name +
-                                           " | enabled=" + characterControllers[i].enabled);
+                    DumpPhysicsComponentType(root, "Collider", "COLLIDER", new string[] { "enabled", "isTrigger" });
+                    DumpPhysicsComponentType(root, "Rigidbody", "RIGIDBODY", new string[] { "isKinematic", "useGravity" });
+                    DumpPhysicsComponentType(root, "CharacterController", "CHARACTER CONTROLLER", new string[] { "enabled", "isGrounded" });
                 }
                 Logger.LogInfo("========== END NOCLIP DIAGNOSTICS ==========");
                 SetStatus("Noclip diagnostics written to BepInEx/LogOutput.log. Send the log file.");
@@ -494,6 +480,32 @@ namespace REPOAdminPanel
             {
                 SetStatus("Noclip diagnostics failed: " + ex.GetBaseException().Message);
                 Logger.LogError("Noclip diagnostics failed: " + ex);
+            }
+        }
+
+        private void DumpPhysicsComponentType(Component root, string typeName, string label, string[] members)
+        {
+            Type componentType = FindType(typeName);
+            if (componentType == null)
+            {
+                Logger.LogInfo("LOCAL HIERARCHY " + label + " TYPE NOT FOUND: " + typeName);
+                return;
+            }
+
+            Component[] found = root.GetComponentsInChildren(componentType, true);
+            Logger.LogInfo("LOCAL HIERARCHY " + label + "S: " + found.Length);
+            for (int i = 0; i < found.Length; i++)
+            {
+                Component item = found[i];
+                if (item == null) continue;
+                string details = "";
+                for (int j = 0; j < members.Length; j++)
+                {
+                    object value;
+                    if (TryGetMember(item, members[j], out value))
+                        details += " | " + members[j] + "=" + (value == null ? "null" : value.ToString());
+                }
+                Logger.LogInfo("  " + label + " " + item.GetType().Name + " | " + item.name + details);
             }
         }
 
