@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.9";
+        public const string PluginVersion = "0.3.0";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -165,6 +165,7 @@ namespace REPOAdminPanel
             if (GUILayout.Button("Grab Strength +1")) GrantUpgrade("UpgradePlayerGrabStrength");
             if (GUILayout.Button("Throw Strength +1")) GrantUpgrade("UpgradePlayerThrowStrength");
             if (GUILayout.Button("Tumble Launch +1")) GrantUpgrade("UpgradePlayerTumbleLaunch");
+            if (GUILayout.Button("Tumble Wings +1")) GrantUpgrade("UpgradePlayerTumbleWings");
             if (GUILayout.Button("Find Tumble Wings upgrade method (diagnostics)")) DumpTumbleUpgradeMethods();
         }
 
