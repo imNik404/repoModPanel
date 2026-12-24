@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.3.0";
+        public const string PluginVersion = "0.3.1";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -30,6 +30,14 @@ namespace REPOAdminPanel
         private bool _godModeCaptured;
         private Component _cachedPlayerHealth;
         private Type _cachedPlayerHealthType;
+        private bool _noclipEnabled;
+        private Component[] _noclipColliders;
+        private bool[] _noclipColliderStates;
+        private Component _noclipRigidbody;
+        private bool _noclipOriginalGravity;
+        private bool _noclipOriginalDetectCollisions;
+        private bool _noclipOriginalKinematic;
+        private Transform _noclipTransform;
 
         private void Awake()
         {
@@ -41,6 +49,12 @@ namespace REPOAdminPanel
             );
 
             Logger.LogInfo("REPO Admin Panel " + PluginVersion + " loaded. Toggle key: Insert.");
+        }
+
+        private void OnDestroy()
+        {
+            if (_noclipEnabled)
+                DisableNoclip();
         }
 
         private void Update()
@@ -55,6 +69,9 @@ namespace REPOAdminPanel
                 _nextStatsUpdateTime = Time.unscaledTime + 0.1f;
                 MaintainPlayerStats();
             }
+
+            if (_noclipEnabled)
+                MaintainNoclipMovement();
         }
 
         private void OnGUI()
@@ -148,8 +165,12 @@ namespace REPOAdminPanel
             }
             if (GUILayout.Button("Diagnose player components (write to LogOutput.log)"))
                 DumpPlayerDiagnostics();
-            if (GUILayout.Button("Noclip diagnostics (write to LogOutput.log)"))
-                DumpNoclipDiagnostics();
+            bool noclip = GUILayout.Toggle(_noclipEnabled, "Noclip (WASD + Space/Ctrl)");
+            if (noclip != _noclipEnabled)
+            {
+                if (noclip) EnableNoclip();
+                else DisableNoclip();
+            }
         }
 
         private void DrawUpgradesTab()
@@ -166,7 +187,6 @@ namespace REPOAdminPanel
             if (GUILayout.Button("Throw Strength +1")) GrantUpgrade("UpgradePlayerThrowStrength");
             if (GUILayout.Button("Tumble Launch +1")) GrantUpgrade("UpgradePlayerTumbleLaunch");
             if (GUILayout.Button("Tumble Wings +1")) GrantUpgrade("UpgradePlayerTumbleWings");
-            if (GUILayout.Button("Find Tumble Wings upgrade method (diagnostics)")) DumpTumbleUpgradeMethods();
         }
 
         private void DrawWorldTab()
@@ -400,6 +420,150 @@ namespace REPOAdminPanel
             return root == null ? new Component[0] : root.GetComponentsInChildren<Component>(true);
         }
 
+
+        private void EnableNoclip()
+        {
+            try
+            {
+                object controller = GetSingleton("PlayerController");
+                Component root = controller as Component;
+                if (root == null) root = GetSingleton("PlayerAvatar") as Component;
+                if (root == null)
+                {
+                    SetStatus("Local player not found. Enter a level, then enable noclip.");
+                    return;
+                }
+
+                Type colliderType = FindType("Collider");
+                if (colliderType == null)
+                {
+                    SetStatus("Unity Collider type not found; noclip was not enabled.");
+                    return;
+                }
+
+                _noclipTransform = root.transform;
+                _noclipColliders = root.GetComponentsInChildren(colliderType, true);
+                _noclipColliderStates = new bool[_noclipColliders.Length];
+                for (int i = 0; i < _noclipColliders.Length; i++)
+                {
+                    _noclipColliderStates[i] = GetBoolMember(_noclipColliders[i], "enabled", true);
+                    SetBoolMember(_noclipColliders[i], "enabled", false);
+                }
+
+                Type rigidbodyType = FindType("Rigidbody");
+                _noclipRigidbody = rigidbodyType == null ? null : root.GetComponentInChildren(rigidbodyType, true);
+                if (_noclipRigidbody != null)
+                {
+                    _noclipOriginalGravity = GetBoolMember(_noclipRigidbody, "useGravity", true);
+                    _noclipOriginalDetectCollisions = GetBoolMember(_noclipRigidbody, "detectCollisions", true);
+                    _noclipOriginalKinematic = GetBoolMember(_noclipRigidbody, "isKinematic", false);
+                    SetBoolMember(_noclipRigidbody, "useGravity", false);
+                    SetBoolMember(_noclipRigidbody, "detectCollisions", false);
+                    SetBoolMember(_noclipRigidbody, "isKinematic", true);
+                }
+
+                _noclipEnabled = true;
+                SetStatus("Noclip enabled. Move with WASD, Space and Left Ctrl; toggle it off to restore collisions.");
+            }
+            catch (Exception ex)
+            {
+                _noclipEnabled = false;
+                RestoreNoclipPhysics();
+                SetStatus("Could not enable noclip: " + ex.GetBaseException().Message);
+                Logger.LogError("Noclip enable failed: " + ex);
+            }
+        }
+
+        private void DisableNoclip()
+        {
+            _noclipEnabled = false;
+            RestoreNoclipPhysics();
+            SetStatus("Noclip disabled; original player collisions and gravity restored.");
+        }
+
+        private void RestoreNoclipPhysics()
+        {
+            if (_noclipColliders != null && _noclipColliderStates != null)
+            {
+                int count = Math.Min(_noclipColliders.Length, _noclipColliderStates.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    if (_noclipColliders[i] != null)
+                        SetBoolMember(_noclipColliders[i], "enabled", _noclipColliderStates[i]);
+                }
+            }
+            if (_noclipRigidbody != null)
+            {
+                SetBoolMember(_noclipRigidbody, "useGravity", _noclipOriginalGravity);
+                SetBoolMember(_noclipRigidbody, "detectCollisions", _noclipOriginalDetectCollisions);
+                SetBoolMember(_noclipRigidbody, "isKinematic", _noclipOriginalKinematic);
+            }
+            _noclipColliders = null;
+            _noclipColliderStates = null;
+            _noclipRigidbody = null;
+            _noclipTransform = null;
+        }
+
+        private void MaintainNoclipMovement()
+        {
+            if (_noclipTransform == null)
+            {
+                DisableNoclip();
+                return;
+            }
+
+            Vector3 direction = Vector3.zero;
+            if (Input.GetKey(KeyCode.W)) direction += Vector3.forward;
+            if (Input.GetKey(KeyCode.S)) direction += Vector3.back;
+            if (Input.GetKey(KeyCode.D)) direction += Vector3.right;
+            if (Input.GetKey(KeyCode.A)) direction += Vector3.left;
+            if (Input.GetKey(KeyCode.Space)) direction += Vector3.up;
+            if (Input.GetKey(KeyCode.LeftControl)) direction += Vector3.down;
+            if (direction.sqrMagnitude > 1f) direction.Normalize();
+            _noclipTransform.position += direction * 8f * Time.unscaledDeltaTime;
+        }
+
+        private static bool GetBoolMember(object target, string memberName, bool fallback)
+        {
+            if (target == null) return fallback;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = target.GetType();
+            try
+            {
+                PropertyInfo property = type.GetProperty(memberName, flags);
+                if (property != null && property.CanRead && property.PropertyType == typeof(bool))
+                    return (bool)property.GetValue(target, null);
+                FieldInfo field = type.GetField(memberName, flags);
+                if (field != null && field.FieldType == typeof(bool))
+                    return (bool)field.GetValue(target);
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static bool SetBoolMember(object target, string memberName, bool value)
+        {
+            if (target == null) return false;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type type = target.GetType();
+            try
+            {
+                PropertyInfo property = type.GetProperty(memberName, flags);
+                if (property != null && property.CanWrite && property.PropertyType == typeof(bool))
+                {
+                    property.SetValue(target, value, null);
+                    return true;
+                }
+                FieldInfo field = type.GetField(memberName, flags);
+                if (field != null && field.FieldType == typeof(bool))
+                {
+                    field.SetValue(target, value);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
 
         private void DumpNoclipDiagnostics()
         {
@@ -679,47 +843,6 @@ namespace REPOAdminPanel
                 SetStatus("Speed values applied to the local PlayerController.");
             else
                 SetStatus("Could not find MoveSpeed / SprintSpeed on PlayerController.");
-        }
-
-        private void DumpTumbleUpgradeMethods()
-        {
-            try
-            {
-                object punManager = GetSingleton("PunManager");
-                if (punManager == null)
-                {
-                    SetStatus("PunManager.instance not found. Enter a level and try again.");
-                    return;
-                }
-
-                MethodInfo[] methods = punManager.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-                int found = 0;
-                for (int i = 0; i < methods.Length; i++)
-                {
-                    string name = methods[i].Name;
-                    if (name.IndexOf("Tumble", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.IndexOf("Wing", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        ParameterInfo[] parameters = methods[i].GetParameters();
-                        string signature = name + "(";
-                        for (int j = 0; j < parameters.Length; j++)
-                        {
-                            if (j > 0) signature += ", ";
-                            signature += parameters[j].ParameterType.Name;
-                        }
-                        signature += ")";
-                        Logger.LogInfo("[Tumble upgrade diagnostic] " + signature);
-                        found++;
-                    }
-                }
-                SetStatus("Found " + found + " Tumble/Wing methods. Check LogOutput.log.");
-                Logger.LogInfo("Tumble/Wing method scan complete. Found: " + found);
-            }
-            catch (Exception ex)
-            {
-                SetStatus("Tumble diagnostics failed: " + ex.GetBaseException().Message);
-                Logger.LogError("Tumble upgrade diagnostics failed: " + ex);
-            }
         }
 
         private void GrantUpgrade(string methodName)
