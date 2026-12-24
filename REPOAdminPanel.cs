@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.2.8";
+        public const string PluginVersion = "0.2.9";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -165,6 +165,7 @@ namespace REPOAdminPanel
             if (GUILayout.Button("Grab Strength +1")) GrantUpgrade("UpgradePlayerGrabStrength");
             if (GUILayout.Button("Throw Strength +1")) GrantUpgrade("UpgradePlayerThrowStrength");
             if (GUILayout.Button("Tumble Launch +1")) GrantUpgrade("UpgradePlayerTumbleLaunch");
+            if (GUILayout.Button("Find Tumble Wings upgrade method (diagnostics)")) DumpTumbleUpgradeMethods();
         }
 
         private void DrawWorldTab()
@@ -677,6 +678,47 @@ namespace REPOAdminPanel
                 SetStatus("Speed values applied to the local PlayerController.");
             else
                 SetStatus("Could not find MoveSpeed / SprintSpeed on PlayerController.");
+        }
+
+        private void DumpTumbleUpgradeMethods()
+        {
+            try
+            {
+                object punManager = GetSingleton("PunManager");
+                if (punManager == null)
+                {
+                    SetStatus("PunManager.instance not found. Enter a level and try again.");
+                    return;
+                }
+
+                MethodInfo[] methods = punManager.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                int found = 0;
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    string name = methods[i].Name;
+                    if (name.IndexOf("Tumble", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        name.IndexOf("Wing", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        ParameterInfo[] parameters = methods[i].GetParameters();
+                        string signature = name + "(";
+                        for (int j = 0; j < parameters.Length; j++)
+                        {
+                            if (j > 0) signature += ", ";
+                            signature += parameters[j].ParameterType.Name;
+                        }
+                        signature += ")";
+                        Logger.LogInfo("[Tumble upgrade diagnostic] " + signature);
+                        found++;
+                    }
+                }
+                SetStatus("Found " + found + " Tumble/Wing methods. Check LogOutput.log.");
+                Logger.LogInfo("Tumble/Wing method scan complete. Found: " + found);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Tumble diagnostics failed: " + ex.GetBaseException().Message);
+                Logger.LogError("Tumble upgrade diagnostics failed: " + ex);
+            }
         }
 
         private void GrantUpgrade(string methodName)
