@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.3.2";
+        public const string PluginVersion = "0.3.3";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -167,6 +167,8 @@ namespace REPOAdminPanel
             }
             if (GUILayout.Button("Diagnose player components (write to LogOutput.log)"))
                 DumpPlayerDiagnostics();
+            if (GUILayout.Button("Noclip diagnostics (write to LogOutput.log)"))
+                DumpNoclipDiagnostics();
             bool noclip = GUILayout.Toggle(_noclipEnabled, "Noclip (WASD + Space/Ctrl)");
             if (noclip != _noclipEnabled)
             {
