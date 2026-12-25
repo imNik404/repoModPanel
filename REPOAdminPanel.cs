@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.3.3";
+        public const string PluginVersion = "0.3.4";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -37,6 +37,9 @@ namespace REPOAdminPanel
         private bool _noclipOriginalGravity;
         private bool _noclipOriginalDetectCollisions;
         private bool _noclipOriginalKinematic;
+        private Behaviour _noclipPlayerController;
+        private bool _noclipOriginalControllerEnabled;
+        private bool _noclipControllerStateCaptured;
         private Transform _noclipTransform;
         private static MethodInfo _inputGetKeyMethod;
         private static bool _inputLookupAttempted;
@@ -466,6 +469,24 @@ namespace REPOAdminPanel
                     SetBoolMember(_noclipRigidbody, "isKinematic", true);
                 }
 
+                // R.E.P.O. also applies its own gravity and movement in PlayerController.
+                // Pause that component while noclip is active, then restore its exact state.
+                Component playerController = controller as Component;
+                if (playerController == null)
+                {
+                    Type playerControllerType = FindType("PlayerController");
+                    if (playerControllerType != null)
+                        playerController = root.GetComponentInChildren(playerControllerType, true);
+                }
+
+                _noclipPlayerController = playerController as Behaviour;
+                if (_noclipPlayerController != null)
+                {
+                    _noclipOriginalControllerEnabled = _noclipPlayerController.enabled;
+                    _noclipControllerStateCaptured = true;
+                    _noclipPlayerController.enabled = false;
+                }
+
                 _noclipEnabled = true;
                 SetStatus("Noclip enabled. Move with WASD, Space and Left Ctrl; toggle it off to restore collisions.");
             }
@@ -502,6 +523,11 @@ namespace REPOAdminPanel
                 SetBoolMember(_noclipRigidbody, "detectCollisions", _noclipOriginalDetectCollisions);
                 SetBoolMember(_noclipRigidbody, "isKinematic", _noclipOriginalKinematic);
             }
+            if (_noclipPlayerController != null && _noclipControllerStateCaptured)
+                _noclipPlayerController.enabled = _noclipOriginalControllerEnabled;
+
+            _noclipPlayerController = null;
+            _noclipControllerStateCaptured = false;
             _noclipColliders = null;
             _noclipColliderStates = null;
             _noclipRigidbody = null;
