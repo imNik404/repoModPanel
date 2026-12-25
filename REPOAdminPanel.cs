@@ -12,7 +12,7 @@ namespace REPOAdminPanel
     {
         public const string PluginGuid = "com.openai.repo.adminpanel";
         public const string PluginName = "REPO Admin Panel";
-        public const string PluginVersion = "0.3.4";
+        public const string PluginVersion = "0.3.5";
 
         private ConfigEntry<KeyboardShortcut> _toggleKey;
         private bool _visible;
@@ -542,13 +542,21 @@ namespace REPOAdminPanel
                 return;
             }
 
+            // Fly relative to the view direction, including camera pitch.
+            Camera viewCamera = Camera.main;
+            Transform view = viewCamera != null ? viewCamera.transform : _noclipTransform;
+
+            Vector3 forward = view.forward;
+            Vector3 right = view.right;
+
             Vector3 direction = Vector3.zero;
-            if (IsNoclipKeyPressed(KeyCode.W)) direction += _noclipTransform.forward;
-            if (IsNoclipKeyPressed(KeyCode.S)) direction -= _noclipTransform.forward;
-            if (IsNoclipKeyPressed(KeyCode.D)) direction += _noclipTransform.right;
-            if (IsNoclipKeyPressed(KeyCode.A)) direction -= _noclipTransform.right;
+            if (IsNoclipKeyPressed(KeyCode.W)) direction += forward;
+            if (IsNoclipKeyPressed(KeyCode.S)) direction -= forward;
+            if (IsNoclipKeyPressed(KeyCode.D)) direction += right;
+            if (IsNoclipKeyPressed(KeyCode.A)) direction -= right;
             if (IsNoclipKeyPressed(KeyCode.Space)) direction += Vector3.up;
             if (IsNoclipKeyPressed(KeyCode.LeftControl)) direction += Vector3.down;
+
             if (direction.sqrMagnitude > 1f) direction.Normalize();
             _noclipTransform.position += direction * 8f * Time.unscaledDeltaTime;
         }
@@ -1062,3 +1070,4 @@ namespace REPOAdminPanel
         }
     }
 }
+
